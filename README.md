@@ -10,7 +10,7 @@ package ID, ephemeral X25519 key agreement parameters, wrapped DEK, and
 authenticated ciphertext into a canonical signed manifest.
 
 - Repository: https://github.com/absukatidur/HybridCrypt-Share
-- Release tag: `v1.0.0` (Final commit: 84e03ae)
+- Release tag: `v1.0.0` (Final commit: 6fbde9e)
 - Conference paper: submitted separately via SIA University of Mataram (`FinalProject_F1D02420076.pdf`)
 
 ---
