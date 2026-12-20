@@ -11,7 +11,7 @@ authenticated ciphertext into a canonical signed manifest.
 
 - Repository: https://github.com/absukatidur/HybridCrypt-Share
 - Release tag: `v1.0.0` (Final commit: 84e03ae)
-- Conference paper: submitted separately via SPADA University of Mataram (`FinalProject_F1D02420076.pdf`)
+- Conference paper: submitted separately via SIA University of Mataram (`FinalProject_F1D02420076.pdf`)
 
 ---
 
