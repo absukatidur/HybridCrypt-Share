@@ -71,7 +71,7 @@ authenticated ciphertext into a canonical signed manifest.
 
 ## Architecture and Data Flow
 
-![HybridCrypt Share Architecture](docs/architecture_diagram.png)
+![HybridCrypt Share Architecture](docs/architecture_diagram.jpeg)
 
 Encryption and decryption execute across four stages:
 
