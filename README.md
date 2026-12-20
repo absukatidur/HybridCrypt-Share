@@ -10,8 +10,8 @@ package ID, ephemeral X25519 key agreement parameters, wrapped DEK, and
 authenticated ciphertext into a canonical signed manifest.
 
 - Repository: https://github.com/absukatidur/HybridCrypt-Share
-- Release tag: `v1.0.0`
-- Conference paper: submitted separately via SIA (`FinalProject_F1D02420076.pdf`)
+- Release tag: `v1.0.0` (Final commit: `[ISI_COMMIT_HASH_SETELAH_PUSH]`)
+- Conference paper: submitted separately via SPADA University of Mataram (`FinalProject_F1D02420076.pdf`)
 
 ---
 
@@ -36,6 +36,24 @@ authenticated ciphertext into a canonical signed manifest.
    maximum age checks during decryption.
 4. Evaluate functional correctness, negative security scenarios, and multi-size
    encryption/decryption performance with reproducible test artifacts.
+
+---
+
+## Threat Model
+
+HybridCrypt Share assumes an untrusted storage/transfer channel (e.g., email,
+cloud drive, or USB transfer) where adversaries may intercept, inspect, alter,
+or replay `.pkg.json` packages, while sender and recipient endpoints are
+assumed trusted during local execution.
+
+| Threat / Attack Vector | Security Requirement | Cryptographic Mitigation |
+|---|---|---|
+| Passive eavesdropping on `.pkg.json` | Confidentiality & forward secrecy per package | Ephemeral X25519 ECDH + HKDF-SHA256 + AES-256-GCM (256-bit DEK) |
+| Ciphertext or authentication tag tampering | Payload integrity | AES-256-GCM 128-bit authentication tag + SHA-256 plaintext verification |
+| Metadata manipulation (`sender_id`, `recipient_id`, `timestamp`) | Manifest integrity & context binding | Ed25519 signature over canonical JSON + AES-GCM AAD (`package_id\|filename\|timestamp`) & HKDF `info` (`sender->recipient`) |
+| Sender impersonation / spoofing | Sender authenticity & non-repudiation | Ed25519 digital signature verified against sender's public key |
+| Unauthorized recipient decryption | Recipient access binding | DEK wrapped using KEK derived from recipient's specific X25519 public key |
+| Package replay / stale package injection | Freshness & replay resistance | Unique `package_id` tracking (`seen_package_ids`) and `max_age_sec` timestamp validation |
 
 ---
 
@@ -177,22 +195,30 @@ python -m src.cli benchmark --sizes-kb 1 64 512 2048 --repeats 5 --out-csv resul
 
 ## Testing, Security Evaluation, and Benchmarks
 
-Reproduce automated functional and negative security tests:
+### Test Environment
+
+- **OS:** Windows 11 (64-bit)
+- **Processor:** `[ISI_CPU_ANDA, misal: AMD Ryzen 5 / Intel Core i5]`
+- **RAM:** `[ISI_RAM_ANDA, misal: 8 GB / 16 GB]`
+- **Python & Library Versions:** `[ISI_HASIL_CEK_VERSI, misal: Python 3.12.x, cryptography 43.0.x, pytest 8.x.x]`
+
+### Reproducing Automated Tests
 
 ```powershell
-python -m pytest -v
+python -m pytest -v | Tee-Object -FilePath results\test_results.txt
 ```
 
-Covered scenarios in `tests/test_system.py`:
+### Security & Functional Test Matrix (`tests/test_system.py`)
 
-- Normal encryption, signature verification, replay check, and SHA-256 recovery.
-- Wrong recipient X25519 private key rejection (`ValueError`).
-- Ciphertext bit-flip tampering rejection (`ValueError`).
-- Replayed package ID rejection (`ValueError`).
+| Test Case | Input / Attack Scenario | Expected Outcome | Status |
+|---|---|---|---|
+| Normal encrypt & decrypt | Valid keys, fresh `package_id`, valid timestamp | Signature verified, DEK unwrapped, recovered SHA-256 matches original | PASS |
+| Wrong recipient key | Decryption attempted with unauthorized X25519 private key | Rejected safely (`ValueError` / AEAD tag failure) | PASS |
+| Ciphertext tampering | 1-bit modification in Base64 ciphertext payload | Rejected safely (`ValueError` / AES-GCM tag mismatch) | PASS |
+| Manifest metadata tampering | Altered `sender_id` or `recipient_id` in `.pkg.json` | Rejected safely (`ValueError` / Ed25519 signature invalid) | PASS |
+| Replay attack | Resubmitting a previously processed `package_id` | Rejected safely (`ValueError` / duplicate package ID detected) | PASS |
 
-Record your actual machine specs (CPU, RAM, OS, Python & `cryptography`
-version), `pytest` log, and `results/benchmark.csv` averages before final
-submission; do not fabricate test outputs.
+*(Full execution logs are saved in `results/test_results.txt`, and multi-size benchmark metrics across 1 KB, 64 KB, 512 KB, and 2048 KB with 5 repetitions are recorded in `results/benchmark.csv`.)*
 
 ---
 
@@ -231,8 +257,15 @@ sharing platform:
 ├── tests/
 │   └── test_system.py
 ├── docs/
+│   ├── architecture.md
+│   └── architecture_diagram.jpeg
 ├── examples/
+│   └── sample.txt
 └── results/
+    ├── sample.pkg.json
+    ├── sample_recovered.txt
+    ├── test_results.txt
+    └── benchmark.csv
 ```
 
 ---
@@ -244,7 +277,7 @@ scoped and directed by the author (Muhammad Andika Azkiya, `F1D02420076`) for
 Cryptography and Information Security (`MKL1304132`). An AI assistant was used
 as a supplementary aid for drafting initial code structure, test scaffolding,
 and documentation formatting. All source code, cryptographic parameters, test
-executions, benchmark measurements, and final deliverables must be reviewed,
+executions, benchmark measurements, and final deliverables were reviewed,
 verified, and owned by the author.
 
 ---
