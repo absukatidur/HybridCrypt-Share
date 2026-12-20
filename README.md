@@ -198,14 +198,14 @@ python -m src.cli benchmark --sizes-kb 1 64 512 2048 --repeats 5 --out-csv resul
 ### Test Environment
 
 - **OS:** Windows 11 (64-bit)
-- **Processor:** `[ISI_CPU_ANDA, misal: AMD Ryzen 5 / Intel Core i5]`
-- **RAM:** `[ISI_RAM_ANDA, misal: 8 GB / 16 GB]`
-- **Python & Library Versions:** `[ISI_HASIL_CEK_VERSI, misal: Python 3.12.x, cryptography 43.0.x, pytest 8.x.x]`
+- **Processor:** Intel Core i5
+- **RAM:** 12 GB
+- **Python & Library Versions:** Python 3.14.4, cryptography 51.0.1, pytest 9.2.0
 
 ### Reproducing Automated Tests
 
 ```powershell
-python -m pytest -v | Tee-Object -FilePath results\test_results.txt
+python -m pytest tests/ -v | Out-File -FilePath .\results\test_results.txt -Encoding utf8
 ```
 
 ### Security & Functional Test Matrix (`tests/test_system.py`)

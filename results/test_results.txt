@@ -1,0 +1,15 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- C:\KULIAH\KULIAH SMT 5\Cryptography\Secure-File-Sharing\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\KULIAH\KULIAH SMT 5\Cryptography\Secure-File-Sharing
+collecting ... collected 7 items
+
+tests/test_system.py::test_normal_encrypt_decrypt_roundtrip PASSED       [ 14%]
+tests/test_system.py::test_wrong_recipient_private_key_rejected PASSED   [ 28%]
+tests/test_system.py::test_wrong_sender_public_key_rejected PASSED       [ 42%]
+tests/test_system.py::test_ciphertext_tampering_rejected PASSED          [ 57%]
+tests/test_system.py::test_manifest_metadata_tampering_rejected PASSED   [ 71%]
+tests/test_system.py::test_replay_attack_rejected PASSED                 [ 85%]
+tests/test_system.py::test_expired_package_rejected PASSED               [100%]
+
+============================== 7 passed in 1.20s ==============================

@@ -1,2 +1,2 @@
-﻿Dokumen uji HybridCrypt Share (bukan data asli).
-Mata kuliah: Cryptography and Information Security (MKL1304132)
+﻿Confidential Academic Report - University of Mataram.
+HybridCrypt Share end-to-end authenticated encryption verification payload.

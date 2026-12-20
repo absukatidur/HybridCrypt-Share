@@ -1,0 +1,25 @@
+{
+  "version": "1.0.0",
+  "package_id": "f27142db-75bf-4180-8907-33149733b619",
+  "timestamp": 1797792991,
+  "sender_id": "alice",
+  "recipient_id": "bob",
+  "filename": "sample.txt",
+  "plaintext_sha256": "bac57e9194ff76d29fa164045d4f264118da243a7629c2043ea152c7d397a0d2",
+  "kex": {
+    "algorithm": "X25519-HKDF-SHA256",
+    "ephemeral_pub_b64": "bJevqs5BA5vJgsjwQ9bEVnlaObEAaqB5KcTulaIe3zw=",
+    "hkdf_salt_b64": "r16PHzAKojTVO/odUJnbTw=="
+  },
+  "key_wrap": {
+    "algorithm": "AES-256-GCM",
+    "nonce_b64": "6y5lBFAxslI3FhYW",
+    "wrapped_dek_b64": "PPGWhs0Rlna4o691Gp8Yb9jNHZOtP941UMGut0c9/WEY2KFl77deZXkE90hFRD+R"
+  },
+  "payload": {
+    "algorithm": "AES-256-GCM",
+    "nonce_b64": "qjtQ0lnJdbMNfm+F",
+    "ciphertext_b64": "K6HYTFzGP+NvNVsGvO2w2jeU3JQD2NEBKxYXV+cENkZk5rsp1qsXj8PyxrFOdm+zhP/qa7+q8q28EtgVM7h1uQY7wLHW/YRtdA3VBJxBcEj52hqgtyepf9AACJ2FVltKnHSV6mmsO8M3UmVRYibgow4q5Q47p6H36yZ5CZgb8kcBcIvpqpOKqHrF3QDRNWhCx2Z09A=="
+  },
+  "signature_b64": "jSQ7bC9ytI4hX9U75mAN8BpDcLvnMw9nEb3UWU3oHfOleUWH/EvCE6x7mKN4DS9SMETaIEuhmvMGppt6vRP6BA=="
+}

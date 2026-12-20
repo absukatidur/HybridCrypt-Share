@@ -1,9 +1,13 @@
+"""Core hybrid cryptographic engine for authenticated encrypted file sharing."""
+
 import base64
 import hashlib
 import json
 import os
 import time
-from pathlib import Path
+import uuid
+from typing import Any
+
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
@@ -11,148 +15,202 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-def _derive_wrap_key(shared_secret: bytes, salt: bytes, info: bytes) -> bytes:
-    return HKDF(
+def _b64e(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _b64d(data_str: str) -> bytes:
+    try:
+        return base64.b64decode(data_str.encode("ascii"), validate=True)
+    except Exception as exc:
+        raise ValueError("Invalid Base64 encoding in package field.") from exc
+
+
+def _canonical_manifest_bytes(package: dict[str, Any]) -> bytes:
+    """Serialize manifest deterministically excluding signature_b64."""
+    unsigned = {k: v for k, v in package.items() if k != "signature_b64"}
+    return json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _derive_kek(
+    shared_secret: bytes,
+    salt: bytes,
+    sender_id: str,
+    recipient_id: str,
+) -> bytes:
+    info = f"file-share|{sender_id}->{recipient_id}".encode("utf-8")
+    hkdf = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=salt,
         info=info,
-    ).derive(shared_secret)
+    )
+    return hkdf.derive(shared_secret)
 
 
-def _canonical_manifest_bytes(manifest: dict) -> bytes:
-    payload = {k: v for k, v in manifest.items() if k != "signature_b64"}
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
-def encrypt_file_package(
-    input_file: str | Path,
-    output_package: str | Path,
+def encrypt_package(
+    plaintext: bytes,
+    filename: str,
+    sender_id: str,
+    recipient_id: str,
     sender_ed_priv: ed25519.Ed25519PrivateKey,
     recipient_x_pub: x25519.X25519PublicKey,
-    sender_id: str = "sender",
-    recipient_id: str = "recipient",
-) -> dict:
-    src = Path(input_file)
-    plaintext = src.read_bytes()
+    timestamp: int | None = None,
+) -> dict[str, Any]:
+    """Encrypt and sign file bytes into a self-contained JSON manifest."""
+    package_id = str(uuid.uuid4())
+    ts = int(time.time()) if timestamp is None else int(timestamp)
     plaintext_sha256 = hashlib.sha256(plaintext).hexdigest()
 
-    # 1. Ephemeral X25519 key exchange + HKDF untuk membungkus DEK
+    # 1. Ephemeral X25519 key agreement & HKDF-SHA256 KEK derivation
     eph_priv = x25519.X25519PrivateKey.generate()
     eph_pub_raw = eph_priv.public_key().public_bytes(
-        serialization.Encoding.Raw,
-        serialization.PublicFormat.Raw,
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
     )
     shared_secret = eph_priv.exchange(recipient_x_pub)
-    salt = os.urandom(16)
-    info = f"file-share|{sender_id}->{recipient_id}".encode("utf-8")
-    kek = _derive_wrap_key(shared_secret, salt, info)
+    hkdf_salt = os.urandom(16)
+    kek = _derive_kek(shared_secret, hkdf_salt, sender_id, recipient_id)
 
-    # 2. Enkripsi DEK dengan AES-256-GCM
-    dek = AESGCM.generate_key(bit_length=256)
-    kek_nonce = os.urandom(12)
-    wrapped_dek = AESGCM(kek).encrypt(kek_nonce, dek, info)
+    # 2. Generate random 256-bit DEK and wrap with AES-256-GCM under KEK
+    dek = os.urandom(32)
+    wrap_nonce = os.urandom(12)
+    wrap_aad = f"dek-wrap|{package_id}|{sender_id}->{recipient_id}".encode("utf-8")
+    wrapped_dek = AESGCM(kek).encrypt(wrap_nonce, dek, wrap_aad)
 
-    # 3. Enkripsi isi file dengan AES-256-GCM
-    file_nonce = os.urandom(12)
-    timestamp = int(time.time())
-    package_id = base64.urlsafe_b64encode(os.urandom(12)).decode("ascii")
-    aad = f"{package_id}|{src.name}|{timestamp}".encode("utf-8")
-    ciphertext = AESGCM(dek).encrypt(file_nonce, plaintext, aad)
+    # 3. Encrypt file payload with AES-256-GCM under DEK with metadata AAD
+    payload_nonce = os.urandom(12)
+    payload_aad = f"{package_id}|{filename}|{ts}".encode("utf-8")
+    ciphertext = AESGCM(dek).encrypt(payload_nonce, plaintext, payload_aad)
 
-    manifest = {
-        "version": 1,
+    package: dict[str, Any] = {
+        "version": "1.0.0",
         "package_id": package_id,
-        "filename": src.name,
+        "timestamp": ts,
         "sender_id": sender_id,
         "recipient_id": recipient_id,
-        "timestamp": timestamp,
+        "filename": filename,
         "plaintext_sha256": plaintext_sha256,
-        "kdf": "HKDF-SHA256",
-        "aead": "AES-256-GCM",
-        "kem": "X25519",
-        "sig": "Ed25519",
-        "eph_pub_b64": base64.b64encode(eph_pub_raw).decode("ascii"),
-        "salt_b64": base64.b64encode(salt).decode("ascii"),
-        "kek_nonce_b64": base64.b64encode(kek_nonce).decode("ascii"),
-        "wrapped_dek_b64": base64.b64encode(wrapped_dek).decode("ascii"),
-        "file_nonce_b64": base64.b64encode(file_nonce).decode("ascii"),
-        "ciphertext_b64": base64.b64encode(ciphertext).decode("ascii"),
+        "kex": {
+            "algorithm": "X25519-HKDF-SHA256",
+            "ephemeral_pub_b64": _b64e(eph_pub_raw),
+            "hkdf_salt_b64": _b64e(hkdf_salt),
+        },
+        "key_wrap": {
+            "algorithm": "AES-256-GCM",
+            "nonce_b64": _b64e(wrap_nonce),
+            "wrapped_dek_b64": _b64e(wrapped_dek),
+        },
+        "payload": {
+            "algorithm": "AES-256-GCM",
+            "nonce_b64": _b64e(payload_nonce),
+            "ciphertext_b64": _b64e(ciphertext),
+        },
     }
 
-    # 4. Tanda tangan digital atas manifest (autentikasi pengirim & anti-tamper)
-    signature = sender_ed_priv.sign(_canonical_manifest_bytes(manifest))
-    manifest["signature_b64"] = base64.b64encode(signature).decode("ascii")
+    # 4. Sign canonical manifest with sender's Ed25519 private key
+    canonical_bytes = _canonical_manifest_bytes(package)
+    signature = sender_ed_priv.sign(canonical_bytes)
+    package["signature_b64"] = _b64e(signature)
 
-    out = Path(output_package)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return manifest
+    return package
 
 
-def decrypt_file_package(
-    package_file: str | Path,
-    output_file: str | Path,
+def decrypt_package(
+    package: dict[str, Any],
     recipient_x_priv: x25519.X25519PrivateKey,
     sender_ed_pub: ed25519.Ed25519PublicKey,
     seen_package_ids: set[str] | None = None,
-    max_age_sec: int | None = None,
-) -> dict:
-    manifest = json.loads(Path(package_file).read_text(encoding="utf-8"))
+    max_age_sec: int | None = 3600,
+    now_ts: int | None = None,
+) -> tuple[bytes, dict[str, Any]]:
+    """Verify authenticity, replay/age policy, unwrap DEK, and decrypt payload."""
+    required_top = {
+        "version",
+        "package_id",
+        "timestamp",
+        "sender_id",
+        "recipient_id",
+        "filename",
+        "plaintext_sha256",
+        "kex",
+        "key_wrap",
+        "payload",
+        "signature_b64",
+    }
+    if not required_top.issubset(package.keys()):
+        raise ValueError("Malformed package: missing required manifest fields.")
 
-    # 1. Verifikasi tanda tangan Ed25519
-    signature = base64.b64decode(manifest["signature_b64"])
+    # 1. Verify Ed25519 signature BEFORE any cryptographic decryption
+    signature = _b64d(package["signature_b64"])
+    canonical_bytes = _canonical_manifest_bytes(package)
     try:
-        sender_ed_pub.verify(signature, _canonical_manifest_bytes(manifest))
+        sender_ed_pub.verify(signature, canonical_bytes)
     except InvalidSignature as exc:
-        raise ValueError("Signature verification failed: manifest tampered or wrong sender key.") from exc
+        raise ValueError("Ed25519 signature verification failed: manifest tampered or wrong sender key.") from exc
 
-    # 2. Cek replay sederhana
-    pkg_id = manifest["package_id"]
+    # 2. Replay & freshness checks
+    package_id = str(package["package_id"])
     if seen_package_ids is not None:
-        if pkg_id in seen_package_ids:
-            raise ValueError(f"Replay detected: package_id {pkg_id} already processed.")
-        seen_package_ids.add(pkg_id)
+        if package_id in seen_package_ids:
+            raise ValueError(f"Replay detected: package_id '{package_id}' has already been processed.")
 
     if max_age_sec is not None:
-        age = int(time.time()) - int(manifest["timestamp"])
+        current_time = int(time.time()) if now_ts is None else int(now_ts)
+        age = current_time - int(package["timestamp"])
         if age > max_age_sec:
-            raise ValueError(f"Package expired (age={age}s > max_age_sec={max_age_sec}s).")
+            raise ValueError(f"Package expired: age {age}s exceeds max_age_sec ({max_age_sec}s).")
+        if age < -60:
+            raise ValueError("Package timestamp is invalid (too far in the future).")
 
-    # 3. Turunkan KEK & buka DEK
-    eph_pub = x25519.X25519PublicKey.from_public_bytes(base64.b64decode(manifest["eph_pub_b64"]))
+    # 3. Recompute shared secret & derive KEK
+    try:
+        eph_pub_bytes = _b64d(package["kex"]["ephemeral_pub_b64"])
+        hkdf_salt = _b64d(package["kex"]["hkdf_salt_b64"])
+        eph_pub = x25519.X25519PublicKey.from_public_bytes(eph_pub_bytes)
+    except Exception as exc:
+        raise ValueError("Invalid ephemeral X25519 public key or salt.") from exc
+
     shared_secret = recipient_x_priv.exchange(eph_pub)
-    salt = base64.b64decode(manifest["salt_b64"])
-    info = f"file-share|{manifest['sender_id']}->{manifest['recipient_id']}".encode("utf-8")
-    kek = _derive_wrap_key(shared_secret, salt, info)
+    sender_id = str(package["sender_id"])
+    recipient_id = str(package["recipient_id"])
+    kek = _derive_kek(shared_secret, hkdf_salt, sender_id, recipient_id)
 
-    kek_nonce = base64.b64decode(manifest["kek_nonce_b64"])
-    wrapped_dek = base64.b64decode(manifest["wrapped_dek_b64"])
+    # 4. Unwrap DEK with AES-256-GCM
+    wrap_nonce = _b64d(package["key_wrap"]["nonce_b64"])
+    wrapped_dek = _b64d(package["key_wrap"]["wrapped_dek_b64"])
+    wrap_aad = f"dek-wrap|{package_id}|{sender_id}->{recipient_id}".encode("utf-8")
     try:
-        dek = AESGCM(kek).decrypt(kek_nonce, wrapped_dek, info)
+        dek = AESGCM(kek).decrypt(wrap_nonce, wrapped_dek, wrap_aad)
     except InvalidTag as exc:
-        raise ValueError("DEK unwrap failed: wrong recipient key or tampered header.") from exc
+        raise ValueError("DEK unwrap failed: wrong recipient private key or corrupted key wrap.") from exc
 
-    # 4. Dekripsi file & cek integritas SHA-256
-    file_nonce = base64.b64decode(manifest["file_nonce_b64"])
-    ciphertext = base64.b64decode(manifest["ciphertext_b64"])
-    aad = f"{pkg_id}|{manifest['filename']}|{manifest['timestamp']}".encode("utf-8")
+    # 5. Decrypt file payload with AES-256-GCM
+    payload_nonce = _b64d(package["payload"]["nonce_b64"])
+    ciphertext = _b64d(package["payload"]["ciphertext_b64"])
+    filename = str(package["filename"])
+    ts = int(package["timestamp"])
+    payload_aad = f"{package_id}|{filename}|{ts}".encode("utf-8")
     try:
-        plaintext = AESGCM(dek).decrypt(file_nonce, ciphertext, aad)
+        plaintext = AESGCM(dek).decrypt(payload_nonce, ciphertext, payload_aad)
     except InvalidTag as exc:
-        raise ValueError("Ciphertext authentication failed: file modified or tag invalid.") from exc
+        raise ValueError("Payload decryption failed: ciphertext or authentication tag tampered.") from exc
 
+    # 6. Double-check SHA-256 plaintext digest
     actual_sha256 = hashlib.sha256(plaintext).hexdigest()
-    if actual_sha256 != manifest["plaintext_sha256"]:
-        raise ValueError("Plaintext SHA-256 mismatch.")
+    if actual_sha256 != package["plaintext_sha256"]:
+        raise ValueError("SHA-256 plaintext digest mismatch after decryption.")
 
-    out = Path(output_file)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(plaintext)
-    return {
-        "package_id": pkg_id,
-        "filename": manifest["filename"],
-        "sender_id": manifest["sender_id"],
-        "recipient_id": manifest["recipient_id"],
-        "sha256_verified": True,
+    # Mark package_id as consumed only after full verification succeeds
+    if seen_package_ids is not None:
+        seen_package_ids.add(package_id)
+
+    metadata = {
+        "package_id": package_id,
+        "sender_id": sender_id,
+        "recipient_id": recipient_id,
+        "filename": filename,
+        "timestamp": ts,
+        "sha256": actual_sha256,
     }
+    return plaintext, metadata
